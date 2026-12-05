@@ -1,0 +1,13 @@
+# OS & Editor
+.DS_Store
+Thumbs.db
+desktop.ini
+*.swp
+.vscode/
+
+# Local logs & user config
+*.log
+presets.json
+local-settings.json
+dist/
+*.zip
