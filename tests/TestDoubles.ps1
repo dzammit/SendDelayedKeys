@@ -49,3 +49,40 @@ class FakeAliveWindowTarget : WindowTarget {
     FakeAliveWindowTarget() : base([IntPtr]::new(12345), 'Fake Terminal', 'WindowsTerminal', 4242) {}
     [bool] IsAlive() { return $true }
 }
+
+class FakeDeadWindowTarget : WindowTarget {
+    FakeDeadWindowTarget() : base([IntPtr]::new(99999), 'Closed Terminal', 'WindowsTerminal', 9999) {}
+    [bool] IsAlive() { return $false }
+}
+
+# Subclass of SendDelayedKeysWindow that captures alerts and prompt responses without modal popups.
+class TestableMainWindow : SendDelayedKeysWindow {
+    [System.Collections.Generic.List[hashtable]]$Alerts
+    [string]$NextPromptResponse = ''
+    [int]$FocusRestoreCount = 0
+
+    TestableMainWindow([KeySenderService]$keySender, [PresetStore]$presetStore, [ScheduleQueue]$queue)
+        : base($keySender, $presetStore, $queue) {
+        $this.Alerts = New-Object 'System.Collections.Generic.List[hashtable]'
+    }
+
+    [void] ShowAlert([string]$message, [string]$title, [string]$iconName) {
+        $this.Alerts.Add(@{
+            Message = $message
+            Title   = $title
+            Icon    = $iconName
+        })
+    }
+
+    [string] PromptForText([string]$title, [string]$prompt, [string]$defaultVal) {
+        return $this.NextPromptResponse
+    }
+
+    [void] RestoreFormFocus() {
+        $this.FocusRestoreCount++
+    }
+
+    [void] RestoreFormFocusAfterPreview() {
+        $this.FocusRestoreCount++
+    }
+}

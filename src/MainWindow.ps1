@@ -431,9 +431,14 @@ class SendDelayedKeysWindow {
     }
 
     [void] HandleClearQueue() {
-        $this._queue.ClearPending()
+        if ($this._isRunning) {
+            $this._queue.ClearPending()
+            $this.AddLog('Cleared pending queue.')
+        } else {
+            $this._queue.ClearAll()
+            $this.AddLog('Cleared queue.')
+        }
         $this.RefreshQueueView()
-        $this.AddLog('Cleared pending queue.')
     }
 
     [void] HandleStart() {
@@ -497,7 +502,10 @@ class SendDelayedKeysWindow {
 
     hidden [void] OnDeletePresetClick() {
         $idx = $this._cmbPresets.SelectedIndex
-        if ($idx -lt 0 -or $idx -ge $this._loadedPresets.Count) { return }
+        if ($idx -lt 0 -or $idx -ge $this._loadedPresets.Count) {
+            $this.ShowAlert('Select a preset from the dropdown first.', 'No Preset Selected', 'Information')
+            return
+        }
         $name = $this._loadedPresets[$idx].Name
         $this._loadedPresets = $this._presetStore.Delete($name)
         $this.RefreshPresetList('')
@@ -526,18 +534,8 @@ class SendDelayedKeysWindow {
         if (-not $this._isPicking) { $this._pickTimer.Stop(); return }
         $fg = [DelayedKeysNative]::GetForegroundWindow()
         if ($fg -ne [IntPtr]::Zero -and $fg -ne $this._form.Handle) {
-            $this._pickTimer.Stop()
-            $this._isPicking = $false
-            $this._btnPickWin.Text = 'Pick Window'
-            $this._btnPickWin.BackColor = $this._accent
-
-            $this._targetWindow = [WindowTarget]::FromHandle($fg)
-            $this._txtTargetWin.Text = $this._targetWindow.GetDisplayLabel()
-            $this._txtTargetWin.ForeColor = $this._fgText
-            $this.SetStatus("Captured: $($this._targetWindow.GetDisplayLabel())", $this._accentOk)
-            $this.AddLog("Target window: $($this._targetWindow.GetDisplayLabel()) (HWND 0x$($fg.ToInt64().ToString('X')))")
-
-            [void][DelayedKeysNative]::FocusWindow($this._form.Handle)
+            $this.ApplyPickedWindow([WindowTarget]::FromHandle($fg))
+            $this.RestoreFormFocus()
             return
         }
         if ((Get-Date) -gt $this._pickDeadline) {
@@ -550,16 +548,28 @@ class SendDelayedKeysWindow {
         }
     }
 
+    [void] ApplyPickedWindow([WindowTarget]$target) {
+        $this._pickTimer.Stop()
+        $this._isPicking = $false
+        $this._btnPickWin.Text = 'Pick Window'
+        $this._btnPickWin.BackColor = $this._accent
+
+        $this._targetWindow = $target
+        $this._txtTargetWin.Text = $target.GetDisplayLabel()
+        $this._txtTargetWin.ForeColor = $this._fgText
+        $this.SetStatus("Captured: $($target.GetDisplayLabel())", $this._accentOk)
+        $this.AddLog("Target window: $($target.GetDisplayLabel()) (HWND 0x$($target.Hwnd.ToInt64().ToString('X')))")
+    }
+
     hidden [void] OnTestFocusClick() {
         if ($null -eq $this._targetWindow) {
-            [System.Windows.Forms.MessageBox]::Show('Pick a target window first, then click Test Focus.', 'No Window Picked', 'OK', 'Information') | Out-Null
+            $this.ShowAlert('Pick a target window first, then click Test Focus.', 'No Window Picked', 'Information')
             return
         }
         $ok = $this._sender.TryFocusTarget($this._targetWindow)
         if ($ok) {
             $this.AddLog("Test Focus OK: '$($this._targetWindow.GetDisplayLabel())' came to foreground.")
-            Start-Sleep -Milliseconds 700
-            [void][DelayedKeysNative]::FocusWindow($this._form.Handle)
+            $this.RestoreFormFocusAfterPreview()
             $this.SetStatus('Test Focus succeeded!', $this._accentOk)
         } else {
             $this.AddLog("Test Focus FAILED for '$($this._targetWindow.GetDisplayLabel())'.")
@@ -577,7 +587,7 @@ class SendDelayedKeysWindow {
 
     hidden [bool] TryEnqueueCurrentInputs() {
         if ([string]::IsNullOrEmpty($this._txtPayload.Text) -and -not $this._chkEnter.Checked) {
-            [System.Windows.Forms.MessageBox]::Show('Enter text or tick "Press Enter" so there is something to send.', 'Nothing to Send', 'OK', 'Warning') | Out-Null
+            $this.ShowAlert('Enter text or tick "Press Enter" so there is something to send.', 'Nothing to Send', 'Warning')
             return $false
         }
         try {
@@ -595,7 +605,7 @@ class SendDelayedKeysWindow {
             return $true
         }
         catch {
-            [System.Windows.Forms.MessageBox]::Show($_.Exception.Message, 'Invalid Schedule', 'OK', 'Warning') | Out-Null
+            $this.ShowAlert($_.Exception.Message, 'Invalid Schedule', 'Warning')
             return $false
         }
     }
@@ -607,7 +617,7 @@ class SendDelayedKeysWindow {
     hidden [void] OnStartClick() {
         if ($this._isPicking) { $this.OnPickWindowClick() }
         if ($null -ne $this._targetWindow -and -not $this._targetWindow.IsAlive()) {
-            [System.Windows.Forms.MessageBox]::Show('The picked window was closed. Pick it again or click Clear.', 'Window Closed', 'OK', 'Warning') | Out-Null
+            $this.ShowAlert('The picked window was closed. Pick it again or click Clear.', 'Window Closed', 'Warning')
             return
         }
 
@@ -621,6 +631,10 @@ class SendDelayedKeysWindow {
         $this.SetRunningUiState($true)
 
         $next = $this._queue.GetNextPending()
+        $rem = $next.FireAt - (Get-Date)
+        if ($rem.TotalSeconds -gt 0) {
+            $this._lblCountdown.Text = '{0:00}:{1:00}:{2:00}' -f [math]::Floor($rem.TotalHours), $rem.Minutes, $rem.Seconds
+        }
         $msg = if ($null -ne $this._targetWindow) {
             "Armed ($($this._queue.GetPendingJobs().Count) queued) -> next at $($next.FireAt.ToString('HH:mm:ss'))"
         } else {
@@ -637,6 +651,7 @@ class SendDelayedKeysWindow {
         foreach ($job in $this._queue.GetPendingJobs()) { $job.Status = 'Cancelled' }
         $this.RefreshQueueView()
         $this._lblCountdown.Text = '00:00:00'
+        if ($null -ne $this._trayIcon) { $this._trayIcon.Text = 'Send Delayed Keys' }
         $this.SetRunningUiState($false)
         $this.SetStatus('Cancelled. Ready.', $this._fgMuted)
         $this.AddLog('Countdown cancelled by user.')
@@ -779,7 +794,24 @@ class SendDelayedKeysWindow {
         return $b
     }
 
-    hidden [string] PromptForText([string]$title, [string]$prompt, [string]$defaultVal) {
+    # Overridable UI dialog/focus hooks so automated test harnesses can intercept modal popups cleanly.
+    [void] ShowAlert([string]$message, [string]$title, [string]$iconName) {
+        $icon = [System.Windows.Forms.MessageBoxIcon]::Parse([System.Windows.Forms.MessageBoxIcon], $iconName)
+        [System.Windows.Forms.MessageBox]::Show($message, $title, [System.Windows.Forms.MessageBoxButtons]::OK, $icon) | Out-Null
+    }
+
+    [void] RestoreFormFocus() {
+        if ($null -ne $this._form -and $this._form.IsHandleCreated) {
+            [void][DelayedKeysNative]::FocusWindow($this._form.Handle)
+        }
+    }
+
+    [void] RestoreFormFocusAfterPreview() {
+        Start-Sleep -Milliseconds 700
+        $this.RestoreFormFocus()
+    }
+
+    [string] PromptForText([string]$title, [string]$prompt, [string]$defaultVal) {
         $dlg = New-Object System.Windows.Forms.Form
         $dlg.Text = $title; $dlg.ClientSize = New-Object System.Drawing.Size(340, 120)
         $dlg.StartPosition = 'CenterParent'; $dlg.FormBorderStyle = 'FixedDialog'
