@@ -8,11 +8,11 @@ Built for real-world moments like **resuming a rate-limited AI CLI (Codex, Claud
 
 - **Pick Target Window** — Click **Pick Window**, then click any window on your desktop to capture its Win32 handle (`HWND`), process name, and title.
 - **Test Focus & Safety Abort** — Verify focus before walking away, and optionally **abort instead of typing** if the target window cannot be brought to the foreground.
-- **Flexible Scheduling** — Enter 24-hour time (`00:20:30`), 12-hour time (`12:20 AM`), or relative minutes (`12`), plus `+5m` / `+10m` / `+15m` / `+30m` quick buttons.
-- **Multi-Step Queue & Repeat Intervals** — Queue multiple timed actions or repeat a job every *N* minutes.
+- **Flexible Scheduling (`Duration` vs `Clock Time`)** — Switch explicitly between relative durations (`10`, `30s`, `01:30`, `00:01:30`) and clock times (`00:20:30`, `12:20 AM`), with automatic `Clock Time` switch when `am`/`pm` is typed and `+5m` / `+10m` / `+15m` / `+30m` quick-add buttons.
+- **Multi-Step Queue & Repeat Intervals** — Queue multiple timed actions (relative `Duration` jobs chain sequentially starting when you click **Start Countdown**) or repeat a job every *N* minutes.
 - **Typing or Clipboard Paste** — Send keystrokes character-by-character (with automatic `SendKeys` special-character escaping) or paste via `Ctrl+V` while preserving your existing clipboard text.
 - **Stay-Awake Protection** — Uses Win32 `SetThreadExecutionState` to prevent display sleep and idle lock while counting down, then restores normal power settings on send, cancel, or close.
-- **Saved Presets** — Save and reuse common payloads in `%APPDATA%\SendDelayedKeys\presets.json`.
+- **Saved Presets (including Target Window)** — Save and reuse payloads, schedule modes, and target windows in `%APPDATA%\SendDelayedKeys\presets.json`; editing any field blanks the preset selector to show it has been customised.
 - **System Tray & Notifications** — Hide to the system tray while counting down and receive an optional chime + tray balloon toast when keys are sent.
 - **Zero Dependencies** — Runs on stock Windows 10/11 (Windows PowerShell 5.1) and PowerShell 7+.
 

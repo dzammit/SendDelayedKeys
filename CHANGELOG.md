@@ -2,6 +2,20 @@
 
 All notable changes to **SendDelayedKeys** are documented in this file.
 
+## [1.1.0] - 2026-12-06
+
+### Added
+- Explicit **Duration vs. Clock Time** radio toggle (`Duration` supports minutes, `30s`, `1m30s`, `mm:ss`, and `hh:mm:ss`; `Clock Time` supports 24h and 12h AM/PM).
+- Automatic switch from `Duration` to `Clock Time` whenever `am` or `pm` is typed.
+- **Presets now save and restore the picked target window** (`TargetProcessName` + `TargetWindowTitle` matched against live open windows via `WindowTarget::FindByMatch`) and `ScheduleMode`.
+- Preset dropdown automatically clears (`SelectedIndex = -1`) when the user edits any preset-controlled field, signalling a modified entry.
+- Full headless UI & Flow Test Harness (`tests\UiFlowHarness.Tests.ps1`), opt-in visual desktop E2E runner (`tests\Invoke-LiveNotepadE2E.ps1`), and double-clickable `.bat` test runners (`tests\Run-AllTests.bat`, `tests\Run-LiveNotepadE2E.bat`) — **42 Pester tests** total.
+
+### Fixed
+- Queued `Duration` actions now chain sequentially starting when **Start Countdown** is clicked instead of freezing wall-clock timestamps when `+ Queue` is clicked.
+- `Clear Queue` when idle now clears completed/cancelled/failed history as well as pending jobs.
+- `Cancel` now resets the system tray hover tooltip, and `Delete` preset shows a clear alert if no preset is selected.
+
 ## [1.0.2] - 2026-12-06
 
 ### Fixed
