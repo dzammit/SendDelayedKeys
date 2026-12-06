@@ -63,12 +63,23 @@ Describe 'TimeScheduleParser' {
         [TimeScheduleParser]::EscapeSendKeys('a+b^c%d~e(f){g}[h]')  | Should -Be 'a{+}b{^}c{%}d{~}e{(}f{)}{{}g{}}{[}h{]}'
     }
 
-    It 'adds minutes to numeric durations without converting to clock time' {
+    It 'parses durations with seconds (30s, 1m30s, mm:ss, hh:mm:ss)' {
+        [TimeScheduleParser]::ResolveDuration('30s')      | Should -Be ([timespan]::FromSeconds(30))
+        [TimeScheduleParser]::ResolveDuration('1m30s')    | Should -Be ([timespan]::FromSeconds(90))
+        [TimeScheduleParser]::ResolveDuration('01:30')    | Should -Be ([timespan]::FromSeconds(90))
+        [TimeScheduleParser]::ResolveDuration('00:01:30') | Should -Be ([timespan]::FromSeconds(90))
+        [TimeScheduleParser]::ResolveDuration('1:02:03')  | Should -Be (New-TimeSpan -Hours 1 -Minutes 2 -Seconds 3)
+        { [TimeScheduleParser]::ResolveDuration('00:00:00') } | Should -Throw
+        { [TimeScheduleParser]::ResolveDuration('00:75:00') } | Should -Throw
+    }
+
+    It 'adds minutes to numeric and hh:mm:ss durations without converting to clock time' {
         $now = [datetime]::new(2026, 12, 6, 16, 36, 0)
-        [TimeScheduleParser]::AddMinutesToSpec('10',  5, $now) | Should -Be '15'
-        [TimeScheduleParser]::AddMinutesToSpec('15', 10, $now) | Should -Be '25'
-        [TimeScheduleParser]::AddMinutesToSpec('1.5', 5, $now) | Should -Be '6.5'
-        [TimeScheduleParser]::AddMinutesToSpec('',    5, $now) | Should -Be '5'
+        [TimeScheduleParser]::AddMinutesToSpec('10',       5, [ScheduleMode]::Duration, $now) | Should -Be '15'
+        [TimeScheduleParser]::AddMinutesToSpec('15',      10, [ScheduleMode]::Duration, $now) | Should -Be '25'
+        [TimeScheduleParser]::AddMinutesToSpec('1.5',      5, [ScheduleMode]::Duration, $now) | Should -Be '6.5'
+        [TimeScheduleParser]::AddMinutesToSpec('00:01:30', 5, [ScheduleMode]::Duration, $now) | Should -Be '00:06:30'
+        [TimeScheduleParser]::AddMinutesToSpec('',         5, [ScheduleMode]::Duration, $now) | Should -Be '5'
     }
 
     It 'adds minutes to 24h and 12h clock times without changing format and handles midnight rollover' {
@@ -131,6 +142,22 @@ Describe 'ScheduleQueue' {
         [void]$q.AddJob($late, 'second', $true, 'Typing', 1, 10)
         [void]$q.AddJob($early, 'first', $true, 'Typing', 1, 10)
         $q.GetNextPending().Text | Should -Be 'first'
+    }
+
+    It 'chains Duration jobs sequentially starting from ArmPendingJobs($startTime)' {
+        $q = [ScheduleQueue]::new()
+        [void]$q.AddDurationJob([timespan]::FromMinutes(1), 'abc', $true, 'Typing', 1, 10)
+        [void]$q.AddDurationJob([timespan]::FromMinutes(1), 'def', $true, 'Typing', 1, 10)
+
+        # Before Start is clicked, jobs are unarmed relative delays
+        $q.GetAllJobs()[0].IsArmed | Should -BeFalse
+        $q.GetAllJobs()[0].GetSummary() | Should -Match '^\+00:01:00'
+
+        # Arming at 17:20:00 sets abc -> 17:21:00 and def -> 17:22:00
+        $startAt = [datetime]::new(2026, 12, 6, 17, 20, 0)
+        $q.ArmPendingJobs($startAt)
+        $q.GetAllJobs()[0].FireAt | Should -Be ([datetime]::new(2026, 12, 6, 17, 21, 0))
+        $q.GetAllJobs()[1].FireAt | Should -Be ([datetime]::new(2026, 12, 6, 17, 22, 0))
     }
 
     It 'validates invalid repeat parameters' {
@@ -210,6 +237,7 @@ Describe 'SendDelayedKeysWindow UI Lifecycle & Event Bindings' {
         $script:uiWin._txtWhen.Text | Should -Be '30'
 
         # In clock mode, clicking +5m must add 5 minutes to the existing clock time.
+        $script:uiWin._rbClockTime.Checked = $true
         $script:uiWin._txtWhen.Text = '16:40:00'
         Invoke-WinFormsClick -Button $script:uiWin._form.Controls['btnQuick_5']
         $script:uiWin._txtWhen.Text | Should -Be '16:45:00'

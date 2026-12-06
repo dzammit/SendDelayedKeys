@@ -32,6 +32,8 @@ class SendDelayedKeysWindow {
     hidden [System.Windows.Forms.Button]$_btnClearWin
     hidden [System.Windows.Forms.CheckBox]$_chkAbortOnFocusFail
 
+    hidden [System.Windows.Forms.RadioButton]$_rbDuration
+    hidden [System.Windows.Forms.RadioButton]$_rbClockTime
     hidden [System.Windows.Forms.TextBox]$_txtWhen
     hidden [System.Windows.Forms.NumericUpDown]$_numRepeat
     hidden [System.Windows.Forms.NumericUpDown]$_numInterval
@@ -163,13 +165,31 @@ class SendDelayedKeysWindow {
         $this._chkAbortOnFocusFail = $chkAbort
         $f.Controls.Add($chkAbort)
 
-        # --- Schedule Time + Presets + Repeat ---
-        $f.Controls.Add($this.NewLabel('Run at time (e.g. 00:20:30, 12:20 AM) or minutes from now (e.g. 12):', 18, 184, $fontUi, $this._fgText))
+        # --- Schedule Mode (Duration vs Clock Time) + Quick Presets ---
+        $f.Controls.Add($this.NewLabel('Schedule as:', 18, 184, $fontUi, $this._fgText))
+
+        $rbDur = New-Object System.Windows.Forms.RadioButton
+        $rbDur.Text = 'Duration (e.g. 10, 30s, 00:01:30)'
+        $rbDur.Checked = $true
+        $rbDur.Location = New-Object System.Drawing.Point(102, 182)
+        $rbDur.AutoSize = $true
+        $this._rbDuration = $rbDur
+
+        $rbClk = New-Object System.Windows.Forms.RadioButton
+        $rbClk.Text = 'Clock Time (e.g. 00:20:30, 12:20 AM)'
+        $rbClk.Checked = $false
+        $rbClk.Location = New-Object System.Drawing.Point(312, 182)
+        $rbClk.AutoSize = $true
+        $this._rbClockTime = $rbClk
+        $f.Controls.AddRange(@($rbDur, $rbClk))
 
         $defaultWhen = if (-not [string]::IsNullOrWhiteSpace($initialWhen)) {
+            if ([TimeScheduleParser]::ContainsAmPm($initialWhen) -or $initialWhen -match '^\d{1,2}:\d{2}') {
+                $rbClk.Checked = $true
+            }
             $initialWhen
         } else {
-            (Get-Date).AddMinutes(10).ToString('HH:mm:00')
+            '10'
         }
 
         $txtW = New-Object System.Windows.Forms.TextBox
@@ -335,7 +355,7 @@ class SendDelayedKeysWindow {
         # Track controls toggled during countdown
         $editList = New-Object 'System.Collections.Generic.List[System.Windows.Forms.Control]'
         foreach ($c in @($cmbP, $btnSaveP, $btnDelP, $this._btnPickWin, $this._btnTestFocus, $this._btnClearWin,
-                         $chkAbort, $txtW, $numRep, $numInt, $cmbM, $txtPay, $chkE, $chkA, $chkN,
+                         $chkAbort, $rbDur, $rbClk, $txtW, $numRep, $numInt, $cmbM, $txtPay, $chkE, $chkA, $chkN,
                          $this._btnAddQueue, $this._btnClearQueue)) {
             $editList.Add($c)
         }
@@ -389,11 +409,26 @@ class SendDelayedKeysWindow {
         # Cleanup on close
         $this._form.Add_FormClosing(({ $win.HandleFormClosing() }).GetNewClosure())
 
-        # Blank out the Preset dropdown if the user edits any preset-controlled input
-        $this._txtWhen.Add_TextChanged(({ $win.HandleInputModified() }).GetNewClosure())
+        # Blank out the Preset dropdown if the user edits any preset-controlled input;
+        # also auto-switch to Clock Time if the user types 'am' or 'pm'.
+        $this._txtWhen.Add_TextChanged(({ $win.HandleWhenTextChanged() }).GetNewClosure())
+        $this._rbDuration.Add_CheckedChanged(({ $win.HandleInputModified() }).GetNewClosure())
+        $this._rbClockTime.Add_CheckedChanged(({ $win.HandleInputModified() }).GetNewClosure())
         $this._txtPayload.Add_TextChanged(({ $win.HandleInputModified() }).GetNewClosure())
         $this._chkEnter.Add_CheckedChanged(({ $win.HandleInputModified() }).GetNewClosure())
         $this._cmbMode.Add_SelectedIndexChanged(({ $win.HandleInputModified() }).GetNewClosure())
+    }
+
+    [ScheduleMode] GetCurrentScheduleMode() {
+        if ($this._rbClockTime.Checked) { return [ScheduleMode]::ClockTime }
+        return [ScheduleMode]::Duration
+    }
+
+    [void] HandleWhenTextChanged() {
+        if (-not $this._isApplyingPreset -and [TimeScheduleParser]::ContainsAmPm($this._txtWhen.Text) -and -not $this._rbClockTime.Checked) {
+            $this._rbClockTime.Checked = $true
+        }
+        $this.HandleInputModified()
     }
 
     [void] HandleInputModified() {
@@ -408,7 +443,8 @@ class SendDelayedKeysWindow {
     }
 
     [void] HandleQuickPreset([int]$minutes) {
-        $this._txtWhen.Text = [TimeScheduleParser]::AddMinutesToSpec($this._txtWhen.Text, $minutes)
+        $mode = $this.GetCurrentScheduleMode()
+        $this._txtWhen.Text = [TimeScheduleParser]::AddMinutesToSpec($this._txtWhen.Text, $minutes, $mode, (Get-Date))
     }
 
     [void] HandlePresetSelected() {
@@ -418,6 +454,11 @@ class SendDelayedKeysWindow {
         $p = $this._loadedPresets[$idx]
         $this._isApplyingPreset = $true
         try {
+            if ($p.ScheduleMode -ieq 'ClockTime' -or [TimeScheduleParser]::ContainsAmPm($p.WhenSpec)) {
+                $this._rbClockTime.Checked = $true
+            } else {
+                $this._rbDuration.Checked = $true
+            }
             $this._txtWhen.Text = $p.WhenSpec
             $this._txtPayload.Text = $p.Text
             $this._chkEnter.Checked = $p.SendEnter
@@ -543,7 +584,8 @@ class SendDelayedKeysWindow {
             $this._chkEnter.Checked,
             [string]$this._cmbMode.SelectedItem,
             $tProc,
-            $tTitle
+            $tTitle,
+            $this.GetCurrentScheduleMode().ToString()
         )
         $this._loadedPresets = $this._presetStore.Upsert($preset)
         $this._isApplyingPreset = $true
@@ -649,17 +691,32 @@ class SendDelayedKeysWindow {
             return $false
         }
         try {
-            $firstTime = [TimeScheduleParser]::ResolveTargetTime($this._txtWhen.Text)
-            $jobs = $this._queue.AddJob(
-                $firstTime,
-                $this._txtPayload.Text,
-                $this._chkEnter.Checked,
-                [string]$this._cmbMode.SelectedItem,
-                [int]$this._numRepeat.Value,
-                [double]$this._numInterval.Value
-            )
-            $this.RefreshQueueView()
-            $this.AddLog("Queued $($jobs.Count) job(s), first at $($firstTime.ToString('yyyy-MM-dd HH:mm:ss')).")
+            $mode = $this.GetCurrentScheduleMode()
+            if ($mode -eq [ScheduleMode]::Duration) {
+                $delay = [TimeScheduleParser]::ResolveDuration($this._txtWhen.Text)
+                $jobs = $this._queue.AddDurationJob(
+                    $delay,
+                    $this._txtPayload.Text,
+                    $this._chkEnter.Checked,
+                    [string]$this._cmbMode.SelectedItem,
+                    [int]$this._numRepeat.Value,
+                    [double]$this._numInterval.Value
+                )
+                $this.RefreshQueueView()
+                $this.AddLog("Queued $($jobs.Count) duration job(s) (+$([TimeScheduleParser]::FormatTimeSpan($delay))); timer begins on Start.")
+            } else {
+                $firstTime = [TimeScheduleParser]::ResolveClockTime($this._txtWhen.Text, (Get-Date))
+                $jobs = $this._queue.AddJob(
+                    $firstTime,
+                    $this._txtPayload.Text,
+                    $this._chkEnter.Checked,
+                    [string]$this._cmbMode.SelectedItem,
+                    [int]$this._numRepeat.Value,
+                    [double]$this._numInterval.Value
+                )
+                $this.RefreshQueueView()
+                $this.AddLog("Queued $($jobs.Count) clock job(s), first at $($firstTime.ToString('yyyy-MM-dd HH:mm:ss')).")
+            }
             return $true
         }
         catch {
@@ -683,6 +740,10 @@ class SendDelayedKeysWindow {
         if (-not $this._queue.HasPending()) {
             if (-not $this.TryEnqueueCurrentInputs()) { return }
         }
+
+        # Arm all pending Duration jobs relative to NOW (when Start Countdown is clicked!).
+        $this._queue.ArmPendingJobs((Get-Date))
+        $this.RefreshQueueView()
 
         $this._isRunning = $true
         if ($this._chkAwake.Checked) { $this.SetAwakeState($true) }

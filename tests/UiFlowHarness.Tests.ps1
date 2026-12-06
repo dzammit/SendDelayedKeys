@@ -206,15 +206,42 @@ Describe 'SendDelayedKeys Full UI & Flow Harness' {
         }
 
         It 'adds cumulatively in 24h and 12h clock modes without changing format' {
+            $script:Win._rbClockTime.Checked = $true
             $script:Win._txtWhen.Text = '16:40:00'
             Invoke-UiButton $script:Win._form.Controls['btnQuick_5']
             $script:Win._txtWhen.Text | Should -Be '16:45:00'
             Invoke-UiButton $script:Win._form.Controls['btnQuick_30']
             $script:Win._txtWhen.Text | Should -Be '17:15:00'
 
+            # Typing AM/PM while in Duration mode must auto-switch to Clock Time mode
+            $script:Win._rbDuration.Checked = $true
             $script:Win._txtWhen.Text = '12:20 AM'
+            $script:Win._rbClockTime.Checked | Should -BeTrue
             Invoke-UiButton $script:Win._form.Controls['btnQuick_10']
             $script:Win._txtWhen.Text | Should -Be '12:30 AM'
+        }
+
+        It 'queues sequential Duration jobs (1m abc, 1m def) starting from when Start Countdown is clicked' {
+            $script:Win._rbDuration.Checked = $true
+            $script:Win._txtWhen.Text = '00:01:00'
+            $script:Win._txtPayload.Text = 'abc'
+            Invoke-UiButton $script:Win._btnAddQueue
+
+            $script:Win._txtWhen.Text = '1m'
+            $script:Win._txtPayload.Text = 'def'
+            Invoke-UiButton $script:Win._btnAddQueue
+
+            # Before Start, both show relative +00:01:00 offsets
+            $script:Win._lstQueue.Items[0] | Should -Match '^\+00:01:00'
+            $script:Win._lstQueue.Items[1] | Should -Match '^\+00:01:00'
+
+            $beforeStart = Get-Date
+            Invoke-UiButton $script:Win._btnStart
+
+            $jobs = $script:Queue.GetAllJobs()
+            ($jobs[0].FireAt - $beforeStart).TotalSeconds | Should -BeGreaterOrEqual 58
+            ($jobs[1].FireAt - $jobs[0].FireAt).TotalSeconds | Should -BeGreaterOrEqual 59
+            ($jobs[1].FireAt - $jobs[0].FireAt).TotalSeconds | Should -BeLessOrEqual 61
         }
     }
 

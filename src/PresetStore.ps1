@@ -12,6 +12,7 @@ class KeyPreset {
     [string]$DeliveryMode
     [string]$TargetProcessName
     [string]$TargetWindowTitle
+    [string]$ScheduleMode
 
     KeyPreset([string]$name, [string]$whenSpec, [string]$text, [bool]$sendEnter, [string]$deliveryMode) {
         $this.Name              = $name
@@ -21,9 +22,10 @@ class KeyPreset {
         $this.DeliveryMode      = if ([string]::IsNullOrWhiteSpace($deliveryMode)) { 'Typing' } else { $deliveryMode }
         $this.TargetProcessName = ''
         $this.TargetWindowTitle = ''
+        $this.ScheduleMode      = 'Duration'
     }
 
-    KeyPreset([string]$name, [string]$whenSpec, [string]$text, [bool]$sendEnter, [string]$deliveryMode, [string]$targetProcessName, [string]$targetWindowTitle) {
+    KeyPreset([string]$name, [string]$whenSpec, [string]$text, [bool]$sendEnter, [string]$deliveryMode, [string]$targetProcessName, [string]$targetWindowTitle, [string]$scheduleMode) {
         $this.Name              = $name
         $this.WhenSpec          = $whenSpec
         $this.Text              = $text
@@ -31,6 +33,7 @@ class KeyPreset {
         $this.DeliveryMode      = if ([string]::IsNullOrWhiteSpace($deliveryMode)) { 'Typing' } else { $deliveryMode }
         $this.TargetProcessName = if ($null -eq $targetProcessName) { '' } else { $targetProcessName }
         $this.TargetWindowTitle = if ($null -eq $targetWindowTitle) { '' } else { $targetWindowTitle }
+        $this.ScheduleMode      = if ([string]::IsNullOrWhiteSpace($scheduleMode)) { 'Duration' } else { $scheduleMode }
     }
 }
 
@@ -83,6 +86,11 @@ class PresetStore {
                 } else {
                     ''
                 }
+                $sMode = if ($item.PSObject.Properties['ScheduleMode'] -and -not [string]::IsNullOrWhiteSpace($item.ScheduleMode)) {
+                    [string]$item.ScheduleMode
+                } else {
+                    'Duration'
+                }
                 $list.Add([KeyPreset]::new(
                     [string]$item.Name,
                     [string]$item.WhenSpec,
@@ -90,7 +98,8 @@ class PresetStore {
                     [bool]$item.SendEnter,
                     $mode,
                     $tProc,
-                    $tTitle
+                    $tTitle,
+                    $sMode
                 ))
             }
             if ($list.Count -eq 0) {
