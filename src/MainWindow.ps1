@@ -70,6 +70,12 @@ class SendDelayedKeysWindow {
     }
 
     [void] Show([string]$initialWhen, [string]$initialText, [bool]$initialSendEnter) {
+        $this.InitializeUi($initialWhen, $initialText, $initialSendEnter)
+        [void]$this._form.ShowDialog()
+    }
+
+    # Separated from Show() so automated tests can build controls, bind events, and fire handlers headlessly.
+    [void] InitializeUi([string]$initialWhen, [string]$initialText, [bool]$initialSendEnter) {
         Add-Type -AssemblyName System.Windows.Forms
         Add-Type -AssemblyName System.Drawing
         [System.Windows.Forms.Application]::EnableVisualStyles()
@@ -78,8 +84,6 @@ class SendDelayedKeysWindow {
         $this.BindEvents()
         $this.RefreshPresetList()
         $this.AddLog('Ready. Pick a target window (optional), choose a time, and click Start.')
-
-        [void]$this._form.ShowDialog()
     }
 
     hidden [void] BuildForm([string]$initialWhen, [string]$initialText, [bool]$initialSendEnter) {
@@ -274,7 +278,7 @@ class SendDelayedKeysWindow {
 
         # --- Main Action Buttons ---
         $this._btnStart  = $this.NewButton('Start Countdown', 18, 458, 198, 36, $this._accentOk, [System.Drawing.Color]::White, $fontBold)
-        $this._btnCancel = $this.NewButton('Cancel',          224, 458, 146, 36, $this._bgPanel, $this._fgMuted, $fontBold)
+        $this._btnCancel = $this.NewButton('Cancel',          224, 458, 146, 36, [System.Drawing.Color]::FromArgb(52, 57, 68), $this._fgMuted, $fontBold)
         $this._btnCancel.Enabled = $false
         $this._btnTray   = $this.NewButton('Hide to Tray',    378, 458, 144, 36, $this._bgPanel, $this._fgText, $fontUi)
         $f.Controls.AddRange(@($this._btnStart, $this._btnCancel, $this._btnTray))
@@ -339,73 +343,141 @@ class SendDelayedKeysWindow {
     }
 
     hidden [void] BindEvents() {
-        $self = $this
+        # Capture $win via GetNewClosure() on every WinForms event handler so callbacks retain
+        # the window instance after BindEvents() returns (PowerShell does not auto-capture locals).
+        $win = $this
 
         # Quick +Nm buttons
         foreach ($ctrl in $this._form.Controls) {
             if ($ctrl.Name -like 'btnQuick_*') {
-                $ctrl.Add_Click({
-                    param($btn)
-                    $self._txtWhen.Text = (Get-Date).AddMinutes([int]$btn.Tag).ToString('HH:mm:ss')
-                })
+                $mins = [int]$ctrl.Tag
+                $ctrl.Add_Click(({ $win.HandleQuickPreset($mins) }).GetNewClosure())
             }
         }
 
         # Presets dropdown + Save / Delete
-        $this._cmbPresets.Add_SelectedIndexChanged({
-            $idx = $self._cmbPresets.SelectedIndex
-            if ($idx -ge 0 -and $idx -lt $self._loadedPresets.Count) {
-                $p = $self._loadedPresets[$idx]
-                $self._txtWhen.Text = $p.WhenSpec
-                $self._txtPayload.Text = $p.Text
-                $self._chkEnter.Checked = $p.SendEnter
-                $modeIdx = $self._cmbMode.Items.IndexOf($p.DeliveryMode)
-                if ($modeIdx -ge 0) { $self._cmbMode.SelectedIndex = $modeIdx }
-                $self.AddLog("Loaded preset '$($p.Name)'.")
-            }
-        })
+        $this._cmbPresets.Add_SelectedIndexChanged(({ $win.HandlePresetSelected() }).GetNewClosure())
 
         $btnSave = $this._form.Controls['btnSavePreset']
-        $btnSave.Add_Click({ $self.OnSavePresetClick() })
+        $btnSave.Add_Click(({ $win.HandleSavePreset() }).GetNewClosure())
 
         $btnDel = $this._form.Controls['btnDelPreset']
-        $btnDel.Add_Click({ $self.OnDeletePresetClick() })
+        $btnDel.Add_Click(({ $win.HandleDeletePreset() }).GetNewClosure())
 
         # Target Window actions
-        $this._btnPickWin.Add_Click({ $self.OnPickWindowClick() })
-        $this._btnTestFocus.Add_Click({ $self.OnTestFocusClick() })
-        $this._btnClearWin.Add_Click({ $self.OnClearWindowClick() })
+        $this._btnPickWin.Add_Click(({ $win.HandlePickWindow() }).GetNewClosure())
+        $this._btnTestFocus.Add_Click(({ $win.HandleTestFocus() }).GetNewClosure())
+        $this._btnClearWin.Add_Click(({ $win.HandleClearWindow() }).GetNewClosure())
 
         # Queue / Start / Cancel / Tray
-        $this._btnAddQueue.Add_Click({ $self.OnAddToQueueClick() })
-        $this._btnClearQueue.Add_Click({
-            $self._queue.ClearPending()
-            $self.RefreshQueueView()
-            $self.AddLog('Cleared pending queue.')
-        })
-        $this._btnStart.Add_Click({ $self.OnStartClick() })
-        $this._btnCancel.Add_Click({ $self.OnCancelClick() })
-        $this._btnTray.Add_Click({ $self.HideToTray() })
+        $this._btnAddQueue.Add_Click(({ $win.HandleAddToQueue() }).GetNewClosure())
+        $this._btnClearQueue.Add_Click(({ $win.HandleClearQueue() }).GetNewClosure())
+        $this._btnStart.Add_Click(({ $win.HandleStart() }).GetNewClosure())
+        $this._btnCancel.Add_Click(({ $win.HandleCancel() }).GetNewClosure())
+        $this._btnTray.Add_Click(({ $win.HandleHideToTray() }).GetNewClosure())
 
         # Tray restore / exit
-        $this._trayIcon.Add_DoubleClick({ $self.RestoreFromTray() })
-        $this._trayIcon.ContextMenuStrip.Items['miShow'].Add_Click({ $self.RestoreFromTray() })
-        $this._trayIcon.ContextMenuStrip.Items['miExit'].Add_Click({ $self._form.Close() })
+        $this._trayIcon.Add_DoubleClick(({ $win.HandleRestoreFromTray() }).GetNewClosure())
+        $this._trayIcon.ContextMenuStrip.Items['miShow'].Add_Click(({ $win.HandleRestoreFromTray() }).GetNewClosure())
+        $this._trayIcon.ContextMenuStrip.Items['miExit'].Add_Click(({ $win.HandleTrayExit() }).GetNewClosure())
 
         # Timers
-        $this._pickTimer.Add_Tick({ $self.OnPickTick() })
-        $this._tickTimer.Add_Tick({ $self.OnCountdownTick() })
+        $this._pickTimer.Add_Tick(({ $win.HandlePickTick() }).GetNewClosure())
+        $this._tickTimer.Add_Tick(({ $win.HandleCountdownTick() }).GetNewClosure())
 
         # Cleanup on close
-        $this._form.Add_FormClosing({
-            $self._tickTimer.Stop()
-            $self._pickTimer.Stop()
-            $self.SetAwakeState($false)
-            if ($null -ne $self._trayIcon) {
-                $self._trayIcon.Visible = $false
-                $self._trayIcon.Dispose()
+        $this._form.Add_FormClosing(({ $win.HandleFormClosing() }).GetNewClosure())
+    }
+
+    [void] HandleQuickPreset([int]$minutes) {
+        $this._txtWhen.Text = (Get-Date).AddMinutes($minutes).ToString('HH:mm:ss')
+    }
+
+    [void] HandlePresetSelected() {
+        $idx = $this._cmbPresets.SelectedIndex
+        if ($idx -ge 0 -and $idx -lt $this._loadedPresets.Count) {
+            $p = $this._loadedPresets[$idx]
+            $this._txtWhen.Text = $p.WhenSpec
+            $this._txtPayload.Text = $p.Text
+            $this._chkEnter.Checked = $p.SendEnter
+            $modeIdx = $this._cmbMode.Items.IndexOf($p.DeliveryMode)
+            if ($modeIdx -ge 0) { $this._cmbMode.SelectedIndex = $modeIdx }
+            $this.AddLog("Loaded preset '$($p.Name)'.")
+        }
+    }
+
+    [void] HandleSavePreset() {
+        $this.OnSavePresetClick()
+    }
+
+    [void] HandleDeletePreset() {
+        $this.OnDeletePresetClick()
+    }
+
+    [void] HandlePickWindow() {
+        $this.OnPickWindowClick()
+    }
+
+    [void] HandleTestFocus() {
+        $this.OnTestFocusClick()
+    }
+
+    [void] HandleClearWindow() {
+        $this.OnClearWindowClick()
+    }
+
+    [void] HandleAddToQueue() {
+        $this.OnAddToQueueClick()
+    }
+
+    [void] HandleClearQueue() {
+        $this._queue.ClearPending()
+        $this.RefreshQueueView()
+        $this.AddLog('Cleared pending queue.')
+    }
+
+    [void] HandleStart() {
+        $this.OnStartClick()
+    }
+
+    [void] HandleCancel() {
+        $this.OnCancelClick()
+    }
+
+    [void] HandleHideToTray() {
+        $this.HideToTray()
+    }
+
+    [void] HandleRestoreFromTray() {
+        $this.RestoreFromTray()
+    }
+
+    [void] HandleTrayExit() {
+        $this._form.Close()
+    }
+
+    [void] HandlePickTick() {
+        $this.OnPickTick()
+    }
+
+    [void] HandleCountdownTick() {
+        $this.OnCountdownTick()
+    }
+
+    [void] HandleFormClosing() {
+        try {
+            if ($null -ne $this._tickTimer) { $this._tickTimer.Stop() }
+            if ($null -ne $this._pickTimer) { $this._pickTimer.Stop() }
+            $this.SetAwakeState($false)
+            if ($null -ne $this._trayIcon) {
+                $this._trayIcon.Visible = $false
+                $this._trayIcon.Dispose()
+                $this._trayIcon = $null
             }
-        })
+        }
+        catch {
+            Write-Verbose "Cleanup on close ignored error: $($_.Exception.Message)"
+        }
     }
 
     hidden [void] OnSavePresetClick() {
@@ -639,9 +711,9 @@ class SendDelayedKeysWindow {
         foreach ($c in $this._editableControls) { $c.Enabled = -not $running }
         $this._btnStart.Enabled  = -not $running
         $this._btnCancel.Enabled = $running
-        $this._btnStart.BackColor  = if ($running) { $this._bgPanel } else { $this._accentOk }
+        $this._btnStart.BackColor  = if ($running) { [System.Drawing.Color]::FromArgb(52, 57, 68) } else { $this._accentOk }
         $this._btnStart.ForeColor  = if ($running) { $this._fgMuted } else { [System.Drawing.Color]::White }
-        $this._btnCancel.BackColor = if ($running) { $this._accentNo } else { $this._bgPanel }
+        $this._btnCancel.BackColor = if ($running) { $this._accentNo } else { [System.Drawing.Color]::FromArgb(52, 57, 68) }
         $this._btnCancel.ForeColor = if ($running) { [System.Drawing.Color]::White } else { $this._fgMuted }
     }
 

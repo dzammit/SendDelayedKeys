@@ -11,6 +11,8 @@ BeforeAll {
     . (Join-Path $srcDir 'KeySenderService.ps1')
     . (Join-Path $srcDir 'PresetStore.ps1')
     . (Join-Path $srcDir 'ScheduleQueue.ps1')
+    . (Join-Path $srcDir 'AppIconBuilder.ps1')
+    . (Join-Path $srcDir 'MainWindow.ps1')
 }
 
 Describe 'TimeScheduleParser' {
@@ -114,5 +116,50 @@ Describe 'NativeInterop' {
         $off = [DelayedKeysNative]::KeepAwake($false)
         $on  | Should -BeGreaterThan 0
         $off | Should -BeGreaterThan 0
+    }
+}
+
+Describe 'SendDelayedKeysWindow Event Bindings' {
+    It 'fires preset selection, quick preset, queue, and FormClosing handlers without closure errors' {
+        $tempPresets = Join-Path ([System.IO.Path]::GetTempPath()) ("sdk_ui_{0}.json" -f [guid]::NewGuid().ToString('N'))
+        $win = [SendDelayedKeysWindow]::new(
+            [KeySenderService]::new(),
+            [PresetStore]::new($tempPresets),
+            [ScheduleQueue]::new()
+        )
+        $win.InitializeUi('', '', $true)
+        try {
+            # Selecting preset #1 ('Resume AI CLI ("continue")') must fire SelectedIndexChanged cleanly.
+            $win._cmbPresets.SelectedIndex = 1
+            $win._txtPayload.Text | Should -Be 'continue'
+            $win._txtWhen.Text    | Should -Be '15'
+
+            # Helper to invoke the actual WinForms OnClick event handler on an unshown form.
+            $fireClick = {
+                param([System.Windows.Forms.Button]$button)
+                $mi = [System.Windows.Forms.Button].GetMethod('OnClick', [System.Reflection.BindingFlags]'Instance,NonPublic')
+                $mi.Invoke($button, @([System.EventArgs]::Empty))
+            }
+
+            # Clicking quick +15m button must invoke its bound closure and update _txtWhen cleanly.
+            & $fireClick $win._form.Controls['btnQuick_15']
+            $win._txtWhen.Text | Should -Match '^\d{2}:\d{2}:\d{2}$'
+
+            # Clicking + Queue and Clear Queue must invoke their bound closures cleanly.
+            & $fireClick $win._btnAddQueue
+            $win._lstQueue.Items.Count | Should -Be 1
+            & $fireClick $win._btnClearQueue
+            $win._lstQueue.Items.Count | Should -Be 0
+
+            # Firing FormClosing must invoke the bound closure cleanly and dispose the tray icon.
+            $onClosing = [System.Windows.Forms.Form].GetMethod('OnFormClosing', [System.Reflection.BindingFlags]'Instance,NonPublic')
+            $closingArgs = [System.Windows.Forms.FormClosingEventArgs]::new([System.Windows.Forms.CloseReason]::UserClosing, $false)
+            $onClosing.Invoke($win._form, [object[]]@($closingArgs))
+            $win._trayIcon | Should -BeNullOrEmpty
+        }
+        finally {
+            if ($null -ne $win._form) { $win._form.Dispose() }
+            if (Test-Path -LiteralPath $tempPresets) { Remove-Item -LiteralPath $tempPresets -Force }
+        }
     }
 }

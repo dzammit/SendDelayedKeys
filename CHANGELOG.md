@@ -2,6 +2,13 @@
 
 All notable changes to **SendDelayedKeys** are documented in this file.
 
+## [1.0.1] - 2026-12-06
+
+### Fixed
+- Captured the window instance via `.GetNewClosure()` across all WinForms event handlers (`BindEvents`) and routed callbacks through public `Handle*` methods, fixing the `$self` variable-not-set error on preset selection and window close.
+- Improved disabled-button contrast for `Cancel` / `Start Countdown`.
+- Added Pester runtime event-binding tests verifying preset selection, quick time buttons, queue controls, and `FormClosing` cleanup on both PowerShell 7 and Windows PowerShell 5.1.
+
 ## [1.0.0] - 2026-12-06
 
 ### Added
