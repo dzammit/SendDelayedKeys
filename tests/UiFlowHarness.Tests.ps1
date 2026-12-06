@@ -98,6 +98,60 @@ Describe 'SendDelayedKeys Full UI & Flow Harness' {
             $script:Win.Alerts.Count | Should -Be 1
             $script:Win.Alerts[0].Title | Should -Be 'No Preset Selected'
         }
+
+        It 'saves and restores a picked target window in a preset (both open and not-open states)' {
+            $liveTarget = [FakeAliveWindowTarget]::new()
+            $script:Win.ApplyPickedWindow($liveTarget)
+            $script:Win._txtWhen.Text = '15'
+            $script:Win._txtPayload.Text = 'continue'
+            $script:Win.NextPromptResponse = 'Codex Window Preset'
+
+            Invoke-UiButton $script:Win._form.Controls['btnSavePreset']
+            $saved = $script:Win._loadedPresets | Where-Object { $_.Name -eq 'Codex Window Preset' }
+            $saved.TargetProcessName | Should -Be 'WindowsTerminal'
+            $saved.TargetWindowTitle | Should -Be 'Fake Terminal'
+
+            # Switch to a different preset (clears target window), then back when window is open
+            $script:Win._cmbPresets.SelectedIndex = 0
+            $script:Win._targetWindow | Should -BeNullOrEmpty
+
+            $script:Win.NextResolvedWindow = $liveTarget
+            $idx = $script:Win._cmbPresets.Items.IndexOf('Codex Window Preset')
+            $script:Win._cmbPresets.SelectedIndex = $idx
+            $script:Win._targetWindow | Should -Not -BeNullOrEmpty
+            $script:Win._txtTargetWin.Text | Should -Be '[WindowsTerminal] Fake Terminal'
+
+            # Re-select when saved window is NOT open
+            $script:Win._cmbPresets.SelectedIndex = 0
+            $script:Win.NextResolvedWindow = $null
+            $script:Win._cmbPresets.SelectedIndex = $idx
+            $script:Win._targetWindow | Should -BeNullOrEmpty
+            $script:Win._txtTargetWin.Text | Should -Match 'Not open: \[WindowsTerminal\] Fake Terminal'
+        }
+
+        It 'blanks out the preset dropdown as soon as the user modifies any field' {
+            $script:Win._cmbPresets.SelectedIndex = 1
+            $script:Win._cmbPresets.SelectedIndex | Should -Be 1
+
+            # Editing text blanks preset dropdown
+            $script:Win._txtPayload.Text = 'modified command'
+            $script:Win._cmbPresets.SelectedIndex | Should -Be -1
+
+            # Re-select preset, then click +5m quick button -> blanks preset dropdown
+            $script:Win._cmbPresets.SelectedIndex = 1
+            Invoke-UiButton $script:Win._form.Controls['btnQuick_5']
+            $script:Win._cmbPresets.SelectedIndex | Should -Be -1
+
+            # Re-select preset, then toggle Press Enter -> blanks preset dropdown
+            $script:Win._cmbPresets.SelectedIndex = 1
+            $script:Win._chkEnter.Checked = $false
+            $script:Win._cmbPresets.SelectedIndex | Should -Be -1
+
+            # Re-select preset, then pick a window -> blanks preset dropdown
+            $script:Win._cmbPresets.SelectedIndex = 1
+            $script:Win.ApplyPickedWindow([FakeAliveWindowTarget]::new())
+            $script:Win._cmbPresets.SelectedIndex | Should -Be -1
+        }
     }
 
     Context 'Target Window Controls (Pick, Test Focus, Clear, Abort-On-Fail)' {

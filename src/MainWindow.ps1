@@ -14,6 +14,7 @@ class SendDelayedKeysWindow {
     hidden [WindowTarget]$_targetWindow = $null
     hidden [bool]$_isRunning = $false
     hidden [bool]$_isPicking = $false
+    hidden [bool]$_isApplyingPreset = $false
     hidden [datetime]$_pickDeadline = [datetime]::MinValue
     hidden [bool]$_awakeActive = $false
     hidden [KeyPreset[]]$_loadedPresets = @()
@@ -387,6 +388,23 @@ class SendDelayedKeysWindow {
 
         # Cleanup on close
         $this._form.Add_FormClosing(({ $win.HandleFormClosing() }).GetNewClosure())
+
+        # Blank out the Preset dropdown if the user edits any preset-controlled input
+        $this._txtWhen.Add_TextChanged(({ $win.HandleInputModified() }).GetNewClosure())
+        $this._txtPayload.Add_TextChanged(({ $win.HandleInputModified() }).GetNewClosure())
+        $this._chkEnter.Add_CheckedChanged(({ $win.HandleInputModified() }).GetNewClosure())
+        $this._cmbMode.Add_SelectedIndexChanged(({ $win.HandleInputModified() }).GetNewClosure())
+    }
+
+    [void] HandleInputModified() {
+        if (-not $this._isApplyingPreset -and $this._cmbPresets.SelectedIndex -ge 0) {
+            $this._cmbPresets.SelectedIndex = -1
+        }
+    }
+
+    # Overridable lookup hook so tests can resolve saved preset windows deterministically.
+    [WindowTarget] ResolveSavedWindow([string]$processName, [string]$title) {
+        return [WindowTarget]::FindByMatch($processName, $title)
     }
 
     [void] HandleQuickPreset([int]$minutes) {
@@ -395,14 +413,41 @@ class SendDelayedKeysWindow {
 
     [void] HandlePresetSelected() {
         $idx = $this._cmbPresets.SelectedIndex
-        if ($idx -ge 0 -and $idx -lt $this._loadedPresets.Count) {
-            $p = $this._loadedPresets[$idx]
+        if ($idx -lt 0 -or $idx -ge $this._loadedPresets.Count) { return }
+
+        $p = $this._loadedPresets[$idx]
+        $this._isApplyingPreset = $true
+        try {
             $this._txtWhen.Text = $p.WhenSpec
             $this._txtPayload.Text = $p.Text
             $this._chkEnter.Checked = $p.SendEnter
             $modeIdx = $this._cmbMode.Items.IndexOf($p.DeliveryMode)
             if ($modeIdx -ge 0) { $this._cmbMode.SelectedIndex = $modeIdx }
+
+            if (-not [string]::IsNullOrWhiteSpace($p.TargetProcessName) -or -not [string]::IsNullOrWhiteSpace($p.TargetWindowTitle)) {
+                $matched = $this.ResolveSavedWindow($p.TargetProcessName, $p.TargetWindowTitle)
+                if ($null -ne $matched) {
+                    $this._targetWindow = $matched
+                    $this._txtTargetWin.Text = $matched.GetDisplayLabel()
+                    $this._txtTargetWin.ForeColor = $this._fgText
+                    $this.SetStatus("Loaded preset '$($p.Name)' (matched live window).", $this._accentOk)
+                } else {
+                    $this._targetWindow = $null
+                    $savedLabel = "[$($p.TargetProcessName)] $($p.TargetWindowTitle)".Trim()
+                    $this._txtTargetWin.Text = "(Not open: $savedLabel)"
+                    $this._txtTargetWin.ForeColor = $this._accentWr
+                    $this.SetStatus("Preset loaded; saved window not currently open.", $this._accentWr)
+                }
+            } else {
+                $this._targetWindow = $null
+                $this._txtTargetWin.Text = '(Active window at fire time)'
+                $this._txtTargetWin.ForeColor = $this._fgMuted
+            }
+
             $this.AddLog("Loaded preset '$($p.Name)'.")
+        }
+        finally {
+            $this._isApplyingPreset = $false
         }
     }
 
@@ -486,17 +531,28 @@ class SendDelayedKeysWindow {
     }
 
     hidden [void] OnSavePresetClick() {
-        $name = $this.PromptForText('Save Preset', 'Enter a name for this preset:', 'My Preset')
+        $defaultName = if ($this._cmbPresets.SelectedIndex -ge 0) { [string]$this._cmbPresets.SelectedItem } else { 'My Preset' }
+        $name = $this.PromptForText('Save Preset', 'Enter a name for this preset:', $defaultName)
         if ([string]::IsNullOrWhiteSpace($name)) { return }
+        $tProc  = if ($null -ne $this._targetWindow) { $this._targetWindow.ProcessName } else { '' }
+        $tTitle = if ($null -ne $this._targetWindow) { $this._targetWindow.Title } else { '' }
         $preset = [KeyPreset]::new(
             $name.Trim(),
             $this._txtWhen.Text.Trim(),
             $this._txtPayload.Text,
             $this._chkEnter.Checked,
-            [string]$this._cmbMode.SelectedItem
+            [string]$this._cmbMode.SelectedItem,
+            $tProc,
+            $tTitle
         )
         $this._loadedPresets = $this._presetStore.Upsert($preset)
-        $this.RefreshPresetList($preset.Name)
+        $this._isApplyingPreset = $true
+        try {
+            $this.RefreshPresetList($preset.Name)
+        }
+        finally {
+            $this._isApplyingPreset = $false
+        }
         $this.AddLog("Saved preset '$($preset.Name)' to $($this._presetStore.FilePath).")
     }
 
@@ -559,6 +615,7 @@ class SendDelayedKeysWindow {
         $this._txtTargetWin.ForeColor = $this._fgText
         $this.SetStatus("Captured: $($target.GetDisplayLabel())", $this._accentOk)
         $this.AddLog("Target window: $($target.GetDisplayLabel()) (HWND 0x$($target.Hwnd.ToInt64().ToString('X')))")
+        $this.HandleInputModified()
     }
 
     hidden [void] OnTestFocusClick() {
@@ -583,6 +640,7 @@ class SendDelayedKeysWindow {
         $this._txtTargetWin.ForeColor = $this._fgMuted
         $this.SetStatus('Target window cleared (will use active window).', $this._fgMuted)
         $this.AddLog('Target window cleared.')
+        $this.HandleInputModified()
     }
 
     hidden [bool] TryEnqueueCurrentInputs() {

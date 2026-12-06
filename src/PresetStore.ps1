@@ -10,13 +10,27 @@ class KeyPreset {
     [string]$Text
     [bool]$SendEnter
     [string]$DeliveryMode
+    [string]$TargetProcessName
+    [string]$TargetWindowTitle
 
     KeyPreset([string]$name, [string]$whenSpec, [string]$text, [bool]$sendEnter, [string]$deliveryMode) {
-        $this.Name         = $name
-        $this.WhenSpec     = $whenSpec
-        $this.Text         = $text
-        $this.SendEnter    = $sendEnter
-        $this.DeliveryMode = if ([string]::IsNullOrWhiteSpace($deliveryMode)) { 'Typing' } else { $deliveryMode }
+        $this.Name              = $name
+        $this.WhenSpec          = $whenSpec
+        $this.Text              = $text
+        $this.SendEnter         = $sendEnter
+        $this.DeliveryMode      = if ([string]::IsNullOrWhiteSpace($deliveryMode)) { 'Typing' } else { $deliveryMode }
+        $this.TargetProcessName = ''
+        $this.TargetWindowTitle = ''
+    }
+
+    KeyPreset([string]$name, [string]$whenSpec, [string]$text, [bool]$sendEnter, [string]$deliveryMode, [string]$targetProcessName, [string]$targetWindowTitle) {
+        $this.Name              = $name
+        $this.WhenSpec          = $whenSpec
+        $this.Text              = $text
+        $this.SendEnter         = $sendEnter
+        $this.DeliveryMode      = if ([string]::IsNullOrWhiteSpace($deliveryMode)) { 'Typing' } else { $deliveryMode }
+        $this.TargetProcessName = if ($null -eq $targetProcessName) { '' } else { $targetProcessName }
+        $this.TargetWindowTitle = if ($null -eq $targetWindowTitle) { '' } else { $targetWindowTitle }
     }
 }
 
@@ -59,12 +73,24 @@ class PresetStore {
                 } else {
                     'Typing'
                 }
+                $tProc = if ($item.PSObject.Properties['TargetProcessName'] -and $null -ne $item.TargetProcessName) {
+                    [string]$item.TargetProcessName
+                } else {
+                    ''
+                }
+                $tTitle = if ($item.PSObject.Properties['TargetWindowTitle'] -and $null -ne $item.TargetWindowTitle) {
+                    [string]$item.TargetWindowTitle
+                } else {
+                    ''
+                }
                 $list.Add([KeyPreset]::new(
                     [string]$item.Name,
                     [string]$item.WhenSpec,
                     [string]$item.Text,
                     [bool]$item.SendEnter,
-                    $mode
+                    $mode,
+                    $tProc,
+                    $tTitle
                 ))
             }
             if ($list.Count -eq 0) {

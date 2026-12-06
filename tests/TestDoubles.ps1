@@ -59,11 +59,16 @@ class FakeDeadWindowTarget : WindowTarget {
 class TestableMainWindow : SendDelayedKeysWindow {
     [System.Collections.Generic.List[hashtable]]$Alerts
     [string]$NextPromptResponse = ''
+    [WindowTarget]$NextResolvedWindow = $null
     [int]$FocusRestoreCount = 0
 
     TestableMainWindow([KeySenderService]$keySender, [PresetStore]$presetStore, [ScheduleQueue]$queue)
         : base($keySender, $presetStore, $queue) {
         $this.Alerts = New-Object 'System.Collections.Generic.List[hashtable]'
+    }
+
+    [WindowTarget] ResolveSavedWindow([string]$processName, [string]$title) {
+        return $this.NextResolvedWindow
     }
 
     [void] ShowAlert([string]$message, [string]$title, [string]$iconName) {
