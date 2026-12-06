@@ -18,11 +18,18 @@ Built for real-world moments like **resuming a rate-limited AI CLI (Codex, Claud
 
 ## Quick Start
 
-1. Download or clone this repository:
+**Option 1 — Download Release ZIP (no Git required):**
+1. Download `SendDelayedKeys-vX.Y.Z.zip` from [Releases](https://github.com/dzammit/SendDelayedKeys/releases/latest) and extract it.
+2. Double-click **`Send-DelayedKeys.bat`**.
+
+**Option 2 — Clone with Git:**
+1. Clone this repository:
    ```powershell
    git clone https://github.com/dzammit/SendDelayedKeys.git
    ```
 2. Double-click **`Send-DelayedKeys.bat`**.
+
+**Using the app:**
 3. Click **Pick Window** and click your target terminal or app window.
 4. Set a clock time (e.g. `00:20:30`) or delay (e.g. `12`), enter optional text (or leave blank to press Enter only), and click **Start Countdown**.
 

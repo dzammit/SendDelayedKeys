@@ -1,0 +1,62 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Run Pester unit tests before packaging
+        shell: pwsh
+        run: |
+          Set-PSRepository -Name PSGallery -InstallationPolicy Trusted
+          if (-not (Get-Module -ListAvailable -Name Pester | Where-Object Version -ge '5.0.0')) {
+            Install-Module -Name Pester -MinimumVersion 5.0.0 -Scope CurrentUser -Force -SkipPublisherCheck
+          }
+          $config = New-PesterConfiguration
+          $config.Run.Path = './tests/SendDelayedKeys.Tests.ps1'
+          $config.Run.Exit = $true
+          $config.Output.Verbosity = 'Detailed'
+          Invoke-Pester -Configuration $config
+
+      - name: Package portable ZIP and SHA256 checksum
+        shell: pwsh
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+          $stageRoot = Join-Path $env:RUNNER_TEMP 'stage'
+          $appDir = Join-Path $stageRoot 'SendDelayedKeys'
+          New-Item -ItemType Directory -Path $appDir -Force | Out-Null
+
+          Copy-Item -Path 'Send-DelayedKeys.bat', 'Send-DelayedKeys.ps1', 'README.md', 'LICENSE', 'CHANGELOG.md' -Destination $appDir
+          Copy-Item -Path 'src' -Destination (Join-Path $appDir 'src') -Recurse
+
+          $distDir = Join-Path $PWD 'dist'
+          New-Item -ItemType Directory -Path $distDir -Force | Out-Null
+          $zipName = "SendDelayedKeys-$tag.zip"
+          $zipPath = Join-Path $distDir $zipName
+          Compress-Archive -Path $appDir -DestinationPath $zipPath -Force
+
+          $hash = (Get-FileHash -Path $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
+          $sumPath = Join-Path $distDir 'SHA256SUMS.txt'
+          Set-Content -Path $sumPath -Value "$hash  $zipName" -NoNewline
+
+          Write-Host "Packaged $zipName (SHA256: $hash)"
+
+      - name: Publish GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+          gh release create $tag "dist/SendDelayedKeys-$tag.zip" "dist/SHA256SUMS.txt" `
+            --title "SendDelayedKeys $tag" `
+            --generate-notes
