@@ -62,6 +62,23 @@ Describe 'TimeScheduleParser' {
         [TimeScheduleParser]::EscapeSendKeys('continue')            | Should -Be 'continue'
         [TimeScheduleParser]::EscapeSendKeys('a+b^c%d~e(f){g}[h]')  | Should -Be 'a{+}b{^}c{%}d{~}e{(}f{)}{{}g{}}{[}h{]}'
     }
+
+    It 'adds minutes to numeric durations without converting to clock time' {
+        $now = [datetime]::new(2026, 12, 6, 16, 36, 0)
+        [TimeScheduleParser]::AddMinutesToSpec('10',  5, $now) | Should -Be '15'
+        [TimeScheduleParser]::AddMinutesToSpec('15', 10, $now) | Should -Be '25'
+        [TimeScheduleParser]::AddMinutesToSpec('1.5', 5, $now) | Should -Be '6.5'
+        [TimeScheduleParser]::AddMinutesToSpec('',    5, $now) | Should -Be '5'
+    }
+
+    It 'adds minutes to 24h and 12h clock times without changing format and handles midnight rollover' {
+        $now = [datetime]::new(2026, 12, 6, 16, 36, 0)
+        [TimeScheduleParser]::AddMinutesToSpec('16:46:00',  5, $now) | Should -Be '16:51:00'
+        [TimeScheduleParser]::AddMinutesToSpec('16:51:00', 10, $now) | Should -Be '17:01:00'
+        [TimeScheduleParser]::AddMinutesToSpec('23:55',    10, $now) | Should -Be '00:05'
+        [TimeScheduleParser]::AddMinutesToSpec('12:20 AM',  5, $now) | Should -Be '12:25 AM'
+        [TimeScheduleParser]::AddMinutesToSpec('11:55 PM', 10, $now) | Should -Be '12:05 AM'
+    }
 }
 
 Describe 'PresetStore' {
@@ -188,8 +205,14 @@ Describe 'SendDelayedKeysWindow UI Lifecycle & Event Bindings' {
         $script:uiWin._txtPayload.Text | Should -Be 'continue'
         $script:uiWin._txtWhen.Text    | Should -Be '15'
 
+        # Preset #1 sets duration '15'; clicking +15m must stay a duration and become '30'.
         Invoke-WinFormsClick -Button $script:uiWin._form.Controls['btnQuick_15']
-        $script:uiWin._txtWhen.Text | Should -Match '^\d{2}:\d{2}:\d{2}$'
+        $script:uiWin._txtWhen.Text | Should -Be '30'
+
+        # In clock mode, clicking +5m must add 5 minutes to the existing clock time.
+        $script:uiWin._txtWhen.Text = '16:40:00'
+        Invoke-WinFormsClick -Button $script:uiWin._form.Controls['btnQuick_5']
+        $script:uiWin._txtWhen.Text | Should -Be '16:45:00'
 
         Invoke-WinFormsClick -Button $script:uiWin._btnAddQueue
         $script:uiWin._lstQueue.Items.Count | Should -Be 1

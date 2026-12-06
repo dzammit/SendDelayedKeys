@@ -68,6 +68,59 @@ class TimeScheduleParser {
 
     <#
     .SYNOPSIS
+        Adds deltaMinutes to an existing time/duration spec while preserving its format:
+        - Numeric duration ("10", "1.5") stays a numeric duration ("15", "6.5").
+        - 12-hour clock ("12:20 AM") stays 12-hour clock ("12:25 AM").
+        - 24-hour clock ("16:46:00" or "23:55") stays 24-hour clock ("16:51:00" or "00:05").
+    #>
+    static [string] AddMinutesToSpec([string]$currentSpec, [double]$deltaMinutes, [datetime]$now) {
+        if ($deltaMinutes -le 0) {
+            throw 'Delta minutes must be greater than zero.'
+        }
+
+        if ([string]::IsNullOrWhiteSpace($currentSpec)) {
+            return ([TimeScheduleParser]::FormatNumber($deltaMinutes))
+        }
+
+        $trimmed = $currentSpec.Trim()
+
+        # Duration mode: keep as minutes and add directly.
+        if ($trimmed -match '^\d+(\.\d+)?$') {
+            $existing = [double]::Parse($trimmed, [System.Globalization.CultureInfo]::InvariantCulture)
+            return ([TimeScheduleParser]::FormatNumber($existing + $deltaMinutes))
+        }
+
+        # Clock mode: parse existing clock time, add delta, and preserve 12h/24h + seconds precision.
+        try {
+            $resolved = [TimeScheduleParser]::ResolveTargetTime($trimmed, $now)
+            $updated  = $resolved.AddMinutes($deltaMinutes)
+            $hasSeconds = ($trimmed -match ':\d{2}:\d{2}')
+            if ($trimmed -match '(?i)(am|pm)\s*$') {
+                $fmt = if ($hasSeconds) { 'h:mm:ss tt' } else { 'h:mm tt' }
+                return $updated.ToString($fmt, [System.Globalization.CultureInfo]::InvariantCulture)
+            }
+            $fmt24 = if ($hasSeconds) { 'HH:mm:ss' } else { 'HH:mm' }
+            return $updated.ToString($fmt24, [System.Globalization.CultureInfo]::InvariantCulture)
+        }
+        catch {
+            # If the box contains unparseable text, fall back to a clean duration value.
+            return ([TimeScheduleParser]::FormatNumber($deltaMinutes))
+        }
+    }
+
+    static [string] AddMinutesToSpec([string]$currentSpec, [double]$deltaMinutes) {
+        return [TimeScheduleParser]::AddMinutesToSpec($currentSpec, $deltaMinutes, (Get-Date))
+    }
+
+    hidden static [string] FormatNumber([double]$val) {
+        if ([math]::Abs($val - [math]::Round($val)) -lt 0.000001) {
+            return ([int64][math]::Round($val)).ToString([System.Globalization.CultureInfo]::InvariantCulture)
+        }
+        return $val.ToString('0.##', [System.Globalization.CultureInfo]::InvariantCulture)
+    }
+
+    <#
+    .SYNOPSIS
         Escapes characters that WScript.Shell SendKeys treats as modifiers or grouping tokens.
     #>
     static [string] EscapeSendKeys([string]$value) {

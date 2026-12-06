@@ -390,7 +390,7 @@ class SendDelayedKeysWindow {
     }
 
     [void] HandleQuickPreset([int]$minutes) {
-        $this._txtWhen.Text = (Get-Date).AddMinutes($minutes).ToString('HH:mm:ss')
+        $this._txtWhen.Text = [TimeScheduleParser]::AddMinutesToSpec($this._txtWhen.Text, $minutes)
     }
 
     [void] HandlePresetSelected() {

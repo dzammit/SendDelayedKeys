@@ -2,6 +2,11 @@
 
 All notable changes to **SendDelayedKeys** are documented in this file.
 
+## [1.0.2] - 2026-12-06
+
+### Fixed
+- Quick `+5m` / `+10m` / `+15m` / `+30m` buttons now add minutes to whatever duration or clock time is already in the field via `TimeScheduleParser::AddMinutesToSpec` instead of overwriting it with `Now + N` as a clock string. Durations stay durations (`15` → `30`), 24-hour clocks stay 24-hour (`16:40:00` → `16:45:00`), and 12-hour clocks stay 12-hour (`12:20 AM` → `12:25 AM`).
+
 ## [1.0.1] - 2026-12-06
 
 ### Fixed
